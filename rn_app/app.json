@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Good GYM",
+    "slug": "good-gym-rn",
+    "version": "0.1.0",
+    "sdkVersion": "49.0.0",
+    "platforms": ["ios", "android"],
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic"
+  }
+}
