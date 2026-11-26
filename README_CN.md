@@ -1,5 +1,7 @@
 # Good-GYM: AI健身助手 💪
 
+本 fork 的 iOS 研究应用使用 RTMPose 在手机上提取骨架，连接本地训练日志与可选云教练。工程入口和实测状态见 [Mac 运行说明](ios/README.zh-CN.md) 与 [动态开发待办](docs/DEVELOPMENT-TODO.zh-CN.md)。下方应用商店链接属于上游项目。
+
 <div align="center">
 
 <img src="assets/Logo.png" width="200px" alt="Good-GYM 标志">

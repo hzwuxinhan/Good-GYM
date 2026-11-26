@@ -125,3 +125,9 @@ Good-GYM.zip*
 
 AGENTS.md
 CLAUDE.md
+
+# Xcode's machine-specific build output and personal state
+/ios/DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult

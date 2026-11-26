@@ -1,5 +1,7 @@
 # Good-GYM: AI Fitness Assistant 💪
 
+This fork includes a native iOS research app with on-device RTMPose, an offline training journal and an optional cloud coach. See the [Xcode instructions](ios/README.zh-CN.md) and [development tracker](docs/DEVELOPMENT-TODO.zh-CN.md) for implementation and validation status. The App Store link below belongs to the upstream project.
+
 <div align="center">
 
 <img src="assets/Logo.png" width="200px" alt="Good-GYM Logo">
