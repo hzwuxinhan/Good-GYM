@@ -1,0 +1,4 @@
+video_file,person_id,session_id,exercise,view,rep,rep_start_s,rep_end_s,criterion,judgement,first_visible_s,recovered_s,actual_cue_s
+example_only_front.mp4,P01,S01,bodyweight_squat,front,3,9.0,11.4,knee_moves_inward,absent,,,
+example_only_front.mp4,P01,S01,bodyweight_squat,front,4,12.0,14.2,knee_moves_inward,present,13.1,13.6,
+example_only_front.mp4,P01,S01,bodyweight_squat,front,5,15.0,17.5,knee_moves_inward,unobservable,,,
