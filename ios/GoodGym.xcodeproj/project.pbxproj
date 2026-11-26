@@ -12,6 +12,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		C30000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GoodGymUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B2000000000000000000012D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchWire.swift; path = GoodGym/Wearable/WatchWire.swift; sourceTree = SOURCE_ROOT; };
 		B200000000000000000000CA = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GoodGymWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000066 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GoodGymTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -20,23 +21,26 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		C30000000000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; path = GoodGymUITests; sourceTree = "<group>"; };
 		B200000000000000000000C9 = {isa = PBXFileSystemSynchronizedRootGroup; path = WatchApp; sourceTree = "<group>"; };
 		B20000000000000000000065 = {isa = PBXFileSystemSynchronizedRootGroup; path = GoodGymTests; sourceTree = "<group>"; };
 		A10000000000000000000004 /* GoodGym */ = {isa = PBXFileSystemSynchronizedRootGroup; path = GoodGym; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		C30000000000000000000004 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B200000000000000000000CC = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B20000000000000000000068 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A10000000000000000000002 = {isa = PBXGroup; children = (A10000000000000000000004, B200000000000000000000C9, B20000000000000000000065, A10000000000000000000009, A10000000000000000000005); sourceTree = "<group>"; };
-		A10000000000000000000005 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000003, B200000000000000000000CA, B20000000000000000000066); name = Products; sourceTree = "<group>"; };
+		A10000000000000000000002 = {isa = PBXGroup; children = (A10000000000000000000004, C30000000000000000000001, B200000000000000000000C9, B20000000000000000000065, A10000000000000000000009, A10000000000000000000005); sourceTree = "<group>"; };
+		A10000000000000000000005 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000003, C30000000000000000000002, B200000000000000000000CA, B20000000000000000000066); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		C3000000000000000000000A = {isa = PBXNativeTarget; buildConfigurationList = C30000000000000000000008; buildPhases = (C30000000000000000000003, C30000000000000000000004, C30000000000000000000005); buildRules = (); dependencies = (C30000000000000000000009); fileSystemSynchronizedGroups = (C30000000000000000000001); name = GoodGymUITests; productName = GoodGymUITests; productReference = C30000000000000000000002; productType = "com.apple.product-type.bundle.ui-testing"; };
 		B200000000000000000000C8 = {isa = PBXNativeTarget; buildConfigurationList = B200000000000000000000D0; buildPhases = (B200000000000000000000CB, B200000000000000000000CC, B200000000000000000000CD); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (B200000000000000000000C9); name = GoodGymWatch; productName = GoodGymWatch; productReference = B200000000000000000000CA; productType = "com.apple.product-type.application"; };
 		B20000000000000000000064 = {isa = PBXNativeTarget; buildConfigurationList = B2000000000000000000006C; buildPhases = (B20000000000000000000067, B20000000000000000000068, B20000000000000000000069); buildRules = (); dependencies = (B20000000000000000000138); fileSystemSynchronizedGroups = (B20000000000000000000065); name = GoodGymTests; productName = GoodGymTests; productReference = B20000000000000000000066; productType = "com.apple.product-type.bundle.unit-test"; };
 		A10000000000000000000010 /* GoodGym */ = {
@@ -64,6 +68,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXTargetDependency section */
+		C30000000000000000000009 = {isa = PBXTargetDependency; target = A10000000000000000000010; targetProxy = B20000000000000000000136; };
 		B20000000000000000000142 = {isa = PBXTargetDependency; target = B200000000000000000000C8; targetProxy = B20000000000000000000140; };
 		B20000000000000000000138 = {isa = PBXTargetDependency; target = A10000000000000000000010; targetProxy = B20000000000000000000136; };
 /* End PBXTargetDependency section */
@@ -82,23 +87,27 @@
 			productRefGroup = A10000000000000000000005;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000010, B200000000000000000000C8, B20000000000000000000064);
+			targets = (A10000000000000000000010, C3000000000000000000000A, B200000000000000000000C8, B20000000000000000000064);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		C30000000000000000000005 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B200000000000000000000CD = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B20000000000000000000069 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000008 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A1000000000000000000000A); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		C30000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B200000000000000000000CB = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B2000000000000000000012C); runOnlyForDeploymentPostprocessing = 0; };
 		B20000000000000000000067 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
+		C30000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; PRODUCT_BUNDLE_IDENTIFIER = "$(GOODGYM_BUNDLE_ID).uitests"; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = GoodGym; TARGETED_DEVICE_FAMILY = 1; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; }; name = Release; };
+		C30000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; PRODUCT_BUNDLE_IDENTIFIER = "$(GOODGYM_BUNDLE_ID).uitests"; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = GoodGym; TARGETED_DEVICE_FAMILY = 1; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; }; name = Debug; };
 		B200000000000000000000CF = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1; PRODUCT_BUNDLE_IDENTIFIER = "$(GOODGYM_BUNDLE_ID).watchkitapp"; INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(GOODGYM_BUNDLE_ID)"; INFOPLIST_KEY_WKApplication = YES; INFOPLIST_KEY_CFBundleDisplayName = GoodGym; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; SDKROOT = watchos; WATCHOS_DEPLOYMENT_TARGET = 10.0; TARGETED_DEVICE_FAMILY = 4; SUPPORTED_PLATFORMS = "watchos watchsimulator"; SKIP_INSTALL = YES; SWIFT_EMIT_LOC_STRINGS = YES; }; name = Release; };
 		B200000000000000000000CE = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1; PRODUCT_BUNDLE_IDENTIFIER = "$(GOODGYM_BUNDLE_ID).watchkitapp"; INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(GOODGYM_BUNDLE_ID)"; INFOPLIST_KEY_WKApplication = YES; INFOPLIST_KEY_CFBundleDisplayName = GoodGym; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; SDKROOT = watchos; WATCHOS_DEPLOYMENT_TARGET = 10.0; TARGETED_DEVICE_FAMILY = 4; SUPPORTED_PLATFORMS = "watchos watchsimulator"; SKIP_INSTALL = YES; SWIFT_EMIT_LOC_STRINGS = YES; }; name = Debug; };
 		B2000000000000000000006B = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; CODE_SIGN_STYLE = Automatic; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1; PRODUCT_BUNDLE_IDENTIFIER = "$(GOODGYM_BUNDLE_ID).tests"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GoodGym.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/GoodGym"; BUNDLE_LOADER = "$(TEST_HOST)"; TARGETED_DEVICE_FAMILY = 1; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; }; name = Release; };
@@ -174,6 +183,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		C30000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (C30000000000000000000006, C30000000000000000000007); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		B200000000000000000000D0 = {isa = XCConfigurationList; buildConfigurations = (B200000000000000000000CE, B200000000000000000000CF); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		B2000000000000000000006C = {isa = XCConfigurationList; buildConfigurations = (B2000000000000000000006A, B2000000000000000000006B); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A10000000000000000000020 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000032, A10000000000000000000033); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };

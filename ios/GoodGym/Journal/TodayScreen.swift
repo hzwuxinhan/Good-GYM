@@ -70,6 +70,7 @@ struct TodayScreen: View {
                                 editor = store.newSet(exerciseID: target.exerciseID, session: session)
                             } label: { Label("记一组", systemImage: "plus") }
                             .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("log-set-" + target.exerciseID)
                             if WorkoutRepCounter.rules[target.exerciseID] != nil {
                                 Button { onCamera(target.exerciseID) } label: { Label("开相机", systemImage: "camera") }
                                     .buttonStyle(.bordered)
@@ -93,6 +94,7 @@ struct TodayScreen: View {
                         Button("放弃空训练", role: .destructive) { discard = true }
                     } else {
                         Button("完成训练") { store.finish() }.fontWeight(.semibold)
+                            .accessibilityIdentifier("finish-session")
                     }
                 }
             } else {
@@ -105,6 +107,7 @@ struct TodayScreen: View {
                             if store.start() { pickingExercise = true }
                         } label: { Label("开始自由训练", systemImage: "play.fill").frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent).controlSize(.large)
+                            .accessibilityIdentifier("start-session")
                     }
                     .padding(.vertical, 9)
                 }
@@ -170,6 +173,7 @@ struct JournalExercisePicker: View {
             List {
                 ForEach(store.catalog.filter { !excluded.contains($0.id) && (query.isEmpty || $0.name.localizedStandardContains(query)) }) { ex in
                     Button(ex.name) { if select(ex.id) { dismiss() } }
+                        .accessibilityIdentifier("choose-exercise-" + ex.id)
                 }
                 let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !name.isEmpty && !store.catalog.contains(where: { $0.name == name }) {

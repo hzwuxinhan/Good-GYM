@@ -5,18 +5,30 @@ import SwiftUI
 struct GoodGymApp: App {
     @StateObject private var store: TrainingStore
     @StateObject private var wearable: PhoneWearableLink
+    private let isolatedTest: Bool
 
     init() {
-        let store = TrainingStore()
+        var testDirectory: URL?
+        #if DEBUG && targetEnvironment(simulator)
+        if let key = ProcessInfo.processInfo.environment["GOODGYM_UI_TEST_ID"], let id = UUID(uuidString: key) {
+            testDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString)
+        }
+        #endif
+        isolatedTest = testDirectory != nil
+        let store = TrainingStore(directory: testDirectory)
         _store = StateObject(wrappedValue: store)
         _wearable = StateObject(wrappedValue: PhoneWearableLink(store: store))
     }
 
     var body: some Scene {
         WindowGroup {
-            TrainingTabs(store: store)
-                .accountJournalSync(store: store)
-                .onAppear { wearable.start() }
+            if isolatedTest {
+                TrainingTabs(store: store)
+            } else {
+                TrainingTabs(store: store)
+                    .accountJournalSync(store: store)
+                    .onAppear { wearable.start() }
+            }
         }
     }
 }

@@ -1,8 +1,12 @@
 {
+  "head_sha256": "72ef174fa61d48e185f8b9ee84fb302c17a8ee7aa205db92e01a03013983d608",
   "criterion": "competition_no_rep",
   "exercise": "bodyweight_squat",
   "view": "side",
   "pose_sha256": "a6c2f6a3896a4d51131d14d7a80a3d08b50f559af5a58a45d5b098aef510a70f",
+  "detector_sha256": "1450966de24902b18aada1a78913d7efd8fc8dcd51bd4d0d5591476bd4a38821",
+  "detector_preprocessing": "yolox_bgr416_top_left_v1",
+  "detector_selection": "coco_person_score030_nms065_top100_v2",
   "labels_sha256": "f7eff79a5833b53b9f1b1cae8bc3e9a202cb54027cf11e3fad89c943f51c8f29",
   "seed": 73,
   "epochs": 20,

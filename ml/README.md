@@ -14,6 +14,8 @@
 
 **测试的 25 次中，仅 17 次有至少一帧通过可见关节检查。** 阈值 0.52 下，识别到的无效次数为 0，正确判为有效 4 次，误报 11 次，可见但漏掉的无效次数有 2 次。剩余 8 次无法判断，其中 4 次在裁判标签中为无效。裁判没有提供本次偏差的具体原因或其出现时刻。这是一次失败的质量基线，其权重只作研究复现，输出配置默认禁止发布动作提示。[完整结果](research/cfrep-side-squat-report.json)
 
+本报告使用 `coco_person_score030_nms065_top100_v2` 的人体选框。早先使用 rtmlib 原始封装的实验只按置信度过滤，可能误收非人物框。修正类别处理后，用相同七段原片、参与者划分和参数重新提点、训练、校准及盲测。该样本上的盲测结果相同。早期权重哈希 `499cc4f771133bba74581667a124ec82da8a905b3935ca8eecdea578cee483b2` 只对应历史实验；原实现位于仓库提交 `aaece00`。[历史报告](research/cfrep-side-squat-legacy-all-label-boxes.json)
+
 ### 运行环境
 
 从仓库根目录执行。需要 Python 3.12、Git 和可执行的 `ffprobe`（属于 FFmpeg）。训练、评测和导出可以用独立于桌面应用的虚拟环境。以下版本用于 CPU 基线。
@@ -21,16 +23,24 @@
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install numpy==2.5.5 av==19.0.2 onnxruntime==1.32.0 opencv-python-headless==5.1.0.95 tqdm==4.70.1
-python -m pip install --no-deps rtmlib==0.0.16
+python -m pip install numpy==2.5.5 av==19.0.2 onnxruntime==1.32.0 opencv-python-headless==5.1.0.95
 python -m unittest discover -s ml -p 'test*.py'
 ```
 
-提点使用 rtmlib 的人体检测器，其 OpenCV 依赖在上一步通过 headless wheel 安装。`extract.py` 为没有人物或有多个人的帧写入不可评估记录。单人训练录像需保持同一参与者。上传多段历史录像时，人名用同一套匿名 ID，多个机位共享参与者 ID 和原始会话。
+提点使用随仓 YOLOX-nano 的 ONNX 检测结果，按 COCO 人物类别 0 和置信度大于 0.30 取框。`extract.py` 为没有人物或有多个人的帧写入不可评估记录。单人训练录像需保持同一参与者。上传多段历史录像时，人名用同一套匿名 ID，多个机位共享参与者 ID 和原始会话。
 
 ### 本机训练具体偏差：正面深蹲膝部向内
 
 从发布页下载 `Segmentation.csv`、`Error_types.csv` 和 `videos.zip`（约 8.4 GB）。可同时下载 `Segmentation.txt` 核对官方字段、视角与错误码。保留解压后的原视频名。作者的 33 点 MediaPipe 归档可另做研究，本命令从 RGB 重新提取与手机一致的 RTMPose 17 点。[REHAB26 原始下载](https://zenodo.org/records/23018128)
+
+在能访问 Zenodo 的 Mac 上，可以用以下命令从同一发布记录断点续传并核对校验值。省略 `--with-videos` 只取小型标注文件。数据保存在本机仓库外。
+
+```sh
+python3.12 ml/fetch_rehab26.py --dest "$HOME/Datasets/rehab26" --with-videos
+unzip -n "$HOME/Datasets/rehab26/videos.zip" -d "$HOME/Datasets/rehab26"
+```
+
+也可在 Mac 上运行 `python ml/fetch_rehab26.py --dest "$HOME/Datasets/rehab26" --with-videos` 下载并校验发布方的 MD5，然后解压视频归档。运行时不传 `--with-videos` 只取两份标注和字段说明。
 
 假设两个 CSV 和解压后的 `videos/` 均在本机目录 `~/Datasets/rehab26` 下，以这个目录作为 `--source` 即可。
 
@@ -62,7 +72,7 @@ python ml/extract.py --labels "$RUN_DIR/labels.csv" --videos "$RGB_DIR" --cache 
 OPENBLAS_NUM_THREADS=1 python ml/train.py --labels "$RUN_DIR/labels.csv" --cache "$RUN_DIR/cache" --out "$RUN_DIR/model" --exercise bodyweight_squat --view side --criterion competition_no_rep --joints 5 6 11 12 13 14 15 16 --validation-person m4 w1 --test-person w2 w4
 ```
 
-适配器交叉核对作者 JSON 的逐次边界和 CSV 中的判定序列，用原片 PTS 换算秒数。相邻重复边界有轻微交叠时剔除重叠帧。文件名中身份不明确的 `m32` 未纳入。“rtmpose-l” JSON 仅提供人工标注和帧号，分类器的骨架均来自重新运行的 **RTMPose-t**。原始数据和个人骨架只保存在执行者本地。上述实测版本的 `head.json` SHA-256 为 `499cc4f771133bba74581667a124ec82da8a905b3935ca8eecdea578cee483b2`，不同计算平台的浮点数末位可能有差异。
+适配器交叉核对作者 JSON 的逐次边界和 CSV 中的判定序列，用原片 PTS 换算秒数。相邻重复边界有轻微交叠时剔除重叠帧。文件名中身份不明确的 `m32` 未纳入。“rtmpose-l” JSON 仅提供人工标注和帧号，分类器的骨架均来自重新运行的 **RTMPose-t**。原始数据和个人骨架只保存在执行者本地。上述实测版本的 `head.json` SHA-256 为 `72ef174fa61d48e185f8b9ee84fb302c17a8ee7aa205db92e01a03013983d608`，不同计算平台的浮点数末位可能有差异。
 
 ### 用自己的标注
 
@@ -114,4 +124,4 @@ python ml/prepare_qevd.py --root "$QEVD_DIR" --out output/qevd/review.csv
 python ml/evaluate_cues.py --head "$RUN_DIR/model/head.json" --reviewed output/qevd/reviewed.csv --observed output/qevd/audio-starts.csv --observed-at audio_start --partition test --out output/qevd/timing-report.json
 ```
 
-评估只在经评审的同模型、机位、动作与要点范围计算。每个实际起播最多匹配同类型的一个窗口，窗口重叠时优先匹配即将结束的窗口。已命中窗口内的额外播报计为重复，其余处于已审范围但未匹配的播报计为窗口外；未审时间上的播报单列。报告逐事件给出命中、漏提醒和额外播报，按纠正和确认分别计算已知最早可见时刻至实际起播的中位数及 P95。审批时使用真实音频起播报告和独立质量报告。具体材料见[语音纠错发布验收](RELEASE.md)。
+评估只在经评审的同模型、机位、动作与要点范围计算。每个实际起播最多匹配同类型的一个窗口，窗口重叠时优先匹配即将结束的窗口。已命中窗口内的额外播报计为重复，其余处于已审范围但未匹配的播报计为窗口外，并按距最近同类窗口的提前、迟到或没有同类事件分类。未审时间上的播报单列。报告逐事件给出命中、漏提醒和额外播报，按纠正和确认分别计算已知最早可见时刻至实际起播的中位数及 P95。审批时使用真实音频起播报告和独立质量报告。具体材料见[语音纠错发布验收](RELEASE.md)。

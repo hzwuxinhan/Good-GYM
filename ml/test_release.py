@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from release import approve
+from detector import DETECTOR_SHA256, PREPROCESSING, SELECTION
 
 
 def write(path, value):
@@ -21,7 +22,8 @@ class CueApprovalTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         scope = {"exercise": "test_movement", "view": "test_view", "criterion": "test_error"}
-        self.manifest = {**scope, "model_id": "test-head-id"}
+        self.manifest = {**scope, "model_id": "test-head-id", "detector_sha256": DETECTOR_SHA256,
+                         "detector_preprocessing": PREPROCESSING, "detector_selection": SELECTION}
         common = {"schema_version": 1, "scope": scope, "model_id": "test-head-id",
                   "partition": "test", "people": ["blind-a", "blind-b"]}
         self.quality = {**common, "role": "form_accuracy_evaluation", "development_people": ["train-a"],
@@ -31,7 +33,7 @@ class CueApprovalTests(unittest.TestCase):
                                     "reviewed_normal_repetitions": 100, "unobservable_repetitions": 50,
                                     "false_cue_repetitions_unobservable": 0}}
         empty = {"references": 0, "hits": 0, "missed": 0, "duplicate": 0, "outside_window": 0}
-        self.timing = {**common, "role": "cue_timing_evaluation", "observed_at": "audio_start",
+        self.timing = {**common, "role": "cue_timing_evaluation", "observed_at": "audio_start", "unreviewed_observations": 0,
                        "reference_count": 10, "observed_count": 10,
                        "cases": {"correction": dict(empty, references=10, hits=9, missed=1, duplicate=1),
                                  "confirmation": empty}}
@@ -70,8 +72,14 @@ class CueApprovalTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     approve(self.files(quality=report), self.manifest)
 
+    def test_older_detector_heads_cannot_enable_speech(self):
+        for key in ("detector_sha256", "detector_preprocessing", "detector_selection"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "YOLOX"):
+                approve(self.files(), dict(self.manifest, **{key: "old"}))
+
     def test_overlap_decision_timestamps_and_unsupported_scope_rejected(self):
         changes = [{"people": ["train-a", "blind-b"]}, {"observed_at": "decision"}, {"partition": "validation"},
+                   {"unreviewed_observations": 1},
                    {"observed_count": 5}, {"scope": dict(self.manifest, view="other")}]
         for patch in changes:
             with self.subTest(patch=patch), self.assertRaises(ValueError):

@@ -4,6 +4,8 @@ import json
 import math
 from pathlib import Path
 
+from detector import DETECTOR_SHA256, PREPROCESSING, SELECTION
+
 
 def require(condition, message):
     if not condition:
@@ -67,6 +69,7 @@ def check_accuracy(report):
 
 def check_timing(report, development, limits):
     require(report.get("observed_at") == "audio_start", "real audio start observations required")
+    require(count(report, "unreviewed_observations") == 0, "adjudicate every observed audio cue before release approval")
     people = positive_ids(report, "people")
     require(len(people) >= 2 and people.isdisjoint(development), "timing subjects overlap development or lack independent coverage")
     require(isinstance(limits, dict), "timing_limits missing")
@@ -104,6 +107,12 @@ def approve(path, manifest):
     for key in ("reviewer", "representative_population"):
         require(isinstance(approval.get(key), str) and approval[key].strip(), f"missing {key}")
     require(approval.get("cue_types") == ["correction"], "current app release supports learned correction speech only")
+    require(
+        manifest.get("detector_sha256") == DETECTOR_SHA256
+        and manifest.get("detector_preprocessing") == PREPROCESSING
+        and manifest.get("detector_selection") == SELECTION,
+        "use the app's validated YOLOX-nano weights, preprocessing and person selection contract",
+    )
     scope = {k: manifest[k] for k in ("exercise", "view", "criterion")}
     model_id = manifest["model_id"]
     require(approval.get("model_id") == model_id and approval.get("scope") == scope, "approval model or scope mismatch")

@@ -5,6 +5,7 @@ private struct CoachMessage: Identifiable {
     let question: String
     let reply: CoachReply
     let received: Date
+    var local = false
 }
 
 private struct CoachSubmission: Identifiable {
@@ -84,6 +85,7 @@ struct CoachScreen: View {
                     ForEach(messages) { message in
                         VStack(alignment: .leading, spacing: 9) {
                             Text(message.question).font(.headline)
+                            if message.local { Text("本机摘要").font(.caption).foregroundStyle(.secondary) }
                             Text(message.reply.answer).textSelection(.enabled)
                             if !message.reply.evidenceIDs.isEmpty {
                                 let cites = chosen.filter { message.reply.evidenceIDs.contains($0.id) }.map(\.summary)
@@ -114,8 +116,12 @@ struct CoachScreen: View {
                 if submission != nil {
                     HStack { ProgressView(); Text("教练正在回答"); Spacer(); Button("取消") { submission = nil } }
                 } else {
-                    Button { submit() } label: { Label("发送问题", systemImage: "arrow.up.circle.fill") }
-                        .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button { submit() } label: {
+                        Label(cloudEnabled && connection != nil ? "发送问题" : "查看本机摘要",
+                              systemImage: cloudEnabled && connection != nil ? "arrow.up.circle.fill" : "list.bullet.rectangle")
+                    }
+                        .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                                  (cloudEnabled && connection != nil || chosen.isEmpty))
                 }
                 if let note { Text(note).font(.callout).foregroundStyle(.secondary) }
             } footer: {
@@ -139,6 +145,7 @@ struct CoachScreen: View {
                 submission = nil
             } catch {
                 guard !Task.isCancelled, submission?.id == pending.id else { return }
+                addLocalSummary(pending.question, rows: pending.evidence)
                 note = (error as? CoachError)?.errorDescription ?? CoachError.unavailable.errorDescription
                 submission = nil
             }
@@ -167,9 +174,14 @@ struct CoachScreen: View {
     }
 
     private func submit() {
-        guard cloudEnabled, let connection else { showingSettings = true; return }
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.count <= 500, submission == nil else { return }
+        guard text.count <= 500, submission == nil else { return }
+        guard cloudEnabled, let connection else {
+            addLocalSummary(text.isEmpty ? "勾选的训练组" : text, rows: chosen)
+            question = ""
+            return
+        }
+        guard !text.isEmpty else { return }
         if !stepText.isEmpty, chosen.count == 1, chosen.first?.weightKg != nil {
             guard let step = chosen.first?.equipmentStepKg, step.isFinite, (0.01...100).contains(step) else {
                 note = "请检查器械档位，或留空让教练先讨论组次。"
@@ -178,7 +190,18 @@ struct CoachScreen: View {
         }
         note = nil
         submission = CoachSubmission(connection: connection, question: text, evidence: chosen,
-                                     history: messages.suffix(3).map { CoachExchange(question: $0.question, answer: $0.reply.answer) })
+                                     history: messages.filter { !$0.local }.suffix(3).map {
+                                         CoachExchange(question: $0.question, answer: $0.reply.answer)
+                                     })
+    }
+
+    private func addLocalSummary(_ text: String, rows: [CoachEvidence]) {
+        let facts = rows.map { row in
+            [row.summary, row.observation?.summary].compactMap { $0 }.joined(separator: "\n")
+        }
+        let summary = facts.isEmpty ? "选择本机训练记录后，可以在这里回看完成的组次。" : facts.joined(separator: "\n")
+        let reply = CoachReply(answer: summary, evidenceIDs: rows.map(\.id), proposal: nil)
+        messages.append(CoachMessage(id: UUID(), question: text, reply: reply, received: Date(), local: true))
     }
 
     private func confirm(_ proposal: CoachProposal, message: CoachMessage) {

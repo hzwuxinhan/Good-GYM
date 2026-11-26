@@ -202,7 +202,8 @@ def provider_settings():
     if host == "token-plan.cn-beijing.maas.aliyuncs.com" or (
         host.endswith(".aliyuncs.com") and secret.startswith("sk-sp-")
     ):
-        raise HTTPException(503, "云教练请使用支持应用后端的百炼 API 服务和对应凭据")
+        raise HTTPException(503, "云教练请使用支持应用后端的百炼 API 服务和对应凭据",
+                            headers={"X-GoodGym-Error": "token-plan"})
     if not model or not secret:
         raise HTTPException(503, "模型服务尚未配置")
     return base, model, secret

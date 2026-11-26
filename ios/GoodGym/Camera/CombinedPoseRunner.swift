@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreImage
 import CoreML
 import CoreVideo
 import CryptoKit
@@ -11,42 +10,6 @@ struct CombinedPoseResult {
     let cue: String?
 }
 
-private struct PoseCrop {
-    let pixels: CGRect  // Full-frame pixels, origin at the upper left.
-    let imageSize: CGSize
-
-    init?(bounds: CGRect, buffer: CVPixelBuffer) {
-        let clip = bounds.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-        guard !clip.isNull, clip.width > 0, clip.height > 0 else { return nil }
-        let size = CGSize(width: CGFloat(CVPixelBufferGetWidth(buffer)), height: CGFloat(CVPixelBufferGetHeight(buffer)))
-        let width = clip.width * size.width
-        let height = clip.height * size.height
-        let cropWidth = max(width, height * 192 / 256) * 1.25
-        let cropHeight = cropWidth * 256 / 192
-        guard size.width > 0, size.height > 0, cropWidth.isFinite, cropHeight.isFinite else { return nil }
-        pixels = CGRect(x: clip.midX * size.width - cropWidth / 2,
-                        y: clip.midY * size.height - cropHeight / 2,
-                        width: cropWidth, height: cropHeight)
-        imageSize = size
-    }
-
-    func fullImagePoint(x: Double, y: Double) -> CGPoint {
-        CGPoint(x: (pixels.minX + CGFloat(x) * pixels.width) / imageSize.width,
-                y: (pixels.minY + CGFloat(y) * pixels.height) / imageSize.height)
-    }
-
-    func resizedImage(_ buffer: CVPixelBuffer) -> CIImage {
-        // Core Image uses a lower-left origin. Zero-fill outside the captured frame.
-        let bottom = imageSize.height - pixels.maxY
-        let move = CGAffineTransform(translationX: -pixels.minX, y: -bottom)
-        let resize = CGAffineTransform(scaleX: 192 / pixels.width, y: 256 / pixels.height)
-        let area = CGRect(x: 0, y: 0, width: 192, height: 256)
-        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: area)
-        return CIImage(cvPixelBuffer: buffer).transformed(by: move).transformed(by: resize)
-            .composited(over: black).cropped(to: area)
-    }
-}
-
 /// Confine the runner to the camera's serial processing queue.
 final class CombinedPoseRunner {
     private struct Manifest: Decodable {
@@ -54,6 +17,9 @@ final class CombinedPoseRunner {
         let preprocessing: String
         let model_id: String
         let pose_sha256: String
+        let detector_sha256: String?
+        let detector_preprocessing: String?
+        let detector_selection: String?
         let exercise: String
         let view: String
         let criterion: String
@@ -68,8 +34,6 @@ final class CombinedPoseRunner {
     private let model: MLModel
     private let manifest: Manifest?
     let usesCombinedGraph: Bool
-    private let context = CIContext(options: [.cacheIntermediates: false])
-    private let canvas: CVPixelBuffer
     private let cropTensor: MLMultiArray
     private let emptyHistory: MLMultiArray
     private var history: MLMultiArray
@@ -126,6 +90,10 @@ final class CombinedPoseRunner {
               metadata["cue_manifest_sha256"] == SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined(),
               manifest.model_id.count == 64, metadata["model_id"] == manifest.model_id,
               metadata["preprocessing"] == manifest.preprocessing, metadata["pose_sha256"] == manifest.pose_sha256,
+              manifest.detector_sha256 == PersonBoxDetector.sha256, metadata["detector_sha256"] == manifest.detector_sha256,
+              manifest.detector_preprocessing == PersonBoxDetector.preprocessing,
+              metadata["detector_preprocessing"] == manifest.detector_preprocessing,
+              manifest.detector_selection == PersonBoxDetector.selection, metadata["detector_selection"] == manifest.detector_selection,
               !manifest.exercise.isEmpty, metadata["exercise"] == manifest.exercise,
               !manifest.view.isEmpty, metadata["view"] == manifest.view, metadata["criterion"] == manifest.criterion,
               !manifest.required_joints.isEmpty, manifest.required_joints.allSatisfy({ (0..<17).contains($0) }),
@@ -149,11 +117,7 @@ final class CombinedPoseRunner {
         emptyHistory = zeros
         history = zeros
         cropTensor = try MLMultiArray(shape: [1, 3, 256, 192], dataType: .float32)
-        var canvas: CVPixelBuffer?
-        let attrs: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
-        let status = CVPixelBufferCreate(nil, 192, 256, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &canvas)
-        guard status == kCVReturnSuccess, let canvas else { throw PredictionError.invalidBuffer }
-        self.canvas = canvas
+
     }
 
     func reset() {
@@ -177,7 +141,8 @@ final class CombinedPoseRunner {
 
     func predict(pixelBuffer: CVPixelBuffer, personBounds: CGRect, exerciseID: String,
                  viewID: String, timestamp: Double) throws -> CombinedPoseResult? {
-        guard timestamp.isFinite, let crop = PoseCrop(bounds: personBounds, buffer: pixelBuffer) else {
+        guard timestamp.isFinite, let crop = PoseCrop(bounds: personBounds, sourceWidth: CVPixelBufferGetWidth(pixelBuffer),
+                                                      sourceHeight: CVPixelBufferGetHeight(pixelBuffer)) else {
             reset()
             return nil
         }
@@ -191,7 +156,7 @@ final class CombinedPoseRunner {
         previousBounds = personBounds
         lastTime = timestamp
 
-        try fillCrop(crop.resizedImage(pixelBuffer))
+        try fillCrop(pixelBuffer, crop: crop)
         var inputs = ["crop": MLFeatureValue(multiArray: cropTensor)]
         if usesCombinedGraph { inputs["history"] = MLFeatureValue(multiArray: history) }
         let features = try MLDictionaryFeatureProvider(dictionary: inputs)
@@ -221,28 +186,15 @@ final class CombinedPoseRunner {
         return CombinedPoseResult(joints: joints, cue: cue)
     }
 
-    private func fillCrop(_ image: CIImage) throws {
-        let bounds = CGRect(x: 0, y: 0, width: 192, height: 256)
-        context.render(image, to: canvas, bounds: bounds, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-        guard CVPixelBufferLockBaseAddress(canvas, .readOnly) == kCVReturnSuccess else {
+    private func fillCrop(_ buffer: CVPixelBuffer, crop: PoseCrop) throws {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else {
             throw PredictionError.invalidBuffer
         }
-        defer { CVPixelBufferUnlockBaseAddress(canvas, .readOnly) }
-        guard let source = CVPixelBufferGetBaseAddress(canvas) else { throw PredictionError.invalidBuffer }
-        let bytes = source.assumingMemoryBound(to: UInt8.self)
-        let rowBytes = CVPixelBufferGetBytesPerRow(canvas)
-        let strides = cropTensor.strides.map(\.intValue)
-        let out = cropTensor.dataPointer.assumingMemoryBound(to: Float32.self)
-        for y in 0..<256 {
-            let row = y * rowBytes
-            for x in 0..<192 {
-                let pixel = row + x * 4
-                let offset = y * strides[2] + x * strides[3]
-                out[offset] = (Float32(bytes[pixel + 2]) - 123.675) / 58.395
-                out[offset + strides[1]] = (Float32(bytes[pixel + 1]) - 116.28) / 57.12
-                out[offset + 2 * strides[1]] = (Float32(bytes[pixel]) - 103.53) / 57.375
-            }
-        }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let source = CVPixelBufferGetBaseAddress(buffer) else { throw PredictionError.invalidBuffer }
+        crop.prepare(source.assumingMemoryBound(to: UInt8.self), rowBytes: CVPixelBufferGetBytesPerRow(buffer),
+                     into: cropTensor.dataPointer.assumingMemoryBound(to: Float.self))
     }
 
     private func feedback(manifest: Manifest, eligible: Bool, probability: Double, at time: Double) -> String? {

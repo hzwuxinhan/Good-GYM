@@ -30,6 +30,7 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     @Published private(set) var mirrored = false
     @Published private(set) var canSwitch = false
     @Published private(set) var isPaused = false
+    @Published private(set) var performance = WorkoutPerformanceSnapshot()
     @Published var voiceOn = true {
         didSet { if !voiceOn { speaker.stopSpeaking(at: .immediate) } }
     }
@@ -42,6 +43,7 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     private let people = VNDetectHumanRectanglesRequest()
     private let speaker = AVSpeechSynthesizer()
     private var runner: CombinedPoseRunner?
+    private var boxDetector: PersonBoxDetector?
     private var attemptedModelLoad = false
     private var input: AVCaptureDeviceInput?
     private var visible = false
@@ -65,6 +67,9 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     private var lastCueAt = -Double.infinity
     private var autoCount = 0
     private var manualCount = 0
+    private var profile = WorkoutPerformanceMeter()
+    private var heat = WorkoutHeat.nominal
+    private var lastProfileTime = -Double.infinity
     private var sampled = 0
     private var observable = 0
     private var observedSources = Set<String>()
@@ -207,10 +212,16 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             if !attemptedModelLoad {
                 attemptedModelLoad = true
                 runner = CombinedPoseRunner.loadIfAvailable()
+                if runner != nil { boxDetector = PersonBoxDetector.loadIfAvailable() }
                 current.coreMLActive = runner != nil
                 publish()
             }
             if !session.isRunning { session.startRunning() }
+            if session.isRunning {
+                profile.resume(at: ProcessInfo.processInfo.systemUptime)
+                updateHeat()
+                publishProfile(force: true)
+            }
             setAccess(session.isRunning ? .ready : .unavailable("相机暂未启动，请重试或手记本组。"))
         default: setAccess(.denied)
         }
@@ -267,6 +278,8 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     }
 
     private func stopCapture() {
+        profile.pause(at: ProcessInfo.processInfo.systemUptime)
+        publishProfile(force: true)
         if session.isRunning { session.stopRunning() }
         clearTracking()
         publish()
@@ -294,6 +307,8 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     @objc private func sessionInterrupted(_ notification: Notification) {
         worker.async {
             self.interrupted = true
+            self.profile.pause(at: ProcessInfo.processInfo.systemUptime)
+            self.publishProfile(force: true)
             self.clearTracking()
             self.publish()
             self.setAccess(.unavailable("摄像头被系统暂停，恢复后将继续本组。"))
@@ -309,6 +324,8 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         worker.async {
             self.clearTracking()
             self.publish()
+            self.profile.pause(at: ProcessInfo.processInfo.systemUptime)
+            self.publishProfile(force: true)
             if error?.code == .mediaServicesWereReset { self.synchronize() }
             else { self.setAccess(.unavailable("视频采集中断，可重试或手记本组。")) }
         }
@@ -350,24 +367,38 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         lastBounds = bounds
     }
 
+    private func personBoxes(buffer: CVPixelBuffer, handler: VNImageRequestHandler) throws -> [CGRect] {
+        if let boxDetector {
+            do { return try boxDetector.boxes(in: buffer) }
+            catch {
+                self.boxDetector = nil
+                clearTracking()
+            }
+        }
+        try handler.perform([people])
+        return (people.results ?? []).filter { $0.confidence >= 0.45 }.map {
+            let box = $0.boundingBox
+            return CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
+        }
+    }
+
     private func estimate(buffer: CVPixelBuffer, time: Double) throws -> (points: [Int: CGPoint], cue: String?, source: String)? {
         let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
         if let runner {
-            try handler.perform([people])
-            let candidates = (people.results ?? []).filter { $0.confidence >= 0.45 }
+            let candidates = try personBoxes(buffer: buffer, handler: handler)
             guard candidates.count == 1 else {
                 current.message = candidates.isEmpty ? "请让全身进入画面" : "画面中有多人，请让训练者单独入镜"
                 return nil
             }
-            let box = candidates[0].boundingBox
-            let bounds = CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
+            let bounds = candidates[0]
             checkBounds(bounds)
             do {
                 if let result = try runner.predict(pixelBuffer: buffer, personBounds: bounds, exerciseID: selectedVariant ?? exerciseID, viewID: viewID, timestamp: time) {
-                    return (result.joints, result.cue, runner.isPoseOnly ? "rtmpose_pose" : "rtmpose")
+                    let learned = !runner.isPoseOnly && boxDetector != nil
+                    return (result.joints, learned ? result.cue : nil, learned ? "rtmpose" : "rtmpose_pose")
                 }
             } catch {
-                self.runner = runner.isPoseOnly ? nil : CombinedPoseRunner.loadPoseOnlyIfAvailable()
+                self.runner = runner.usesCombinedGraph ? CombinedPoseRunner.loadPoseOnlyIfAvailable() : nil
                 resetMotion()
                 lastAnnouncedCue = nil
             }
@@ -388,9 +419,15 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         guard (portrait && height >= width) || (!portrait && width >= height) else { return }
         let now = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         guard now.isFinite else { return }
+        updateHeat()
+        if !heat.runsInference {
+            current.message = "设备温度高，识别已暂停，可继续手记。"
+            if publishProfile() { publish() }
+            return
+        }
         if let previous = lastSourceTime {
             if now <= previous || now - previous > 0.5 { clearTracking() }
-            else if now - previous < 0.06 { return }
+            else if now - previous < heat.minimumInterval { return }
             else if now - previous > 0.2 { resetMotion() }
         }
         lastSourceTime = now
@@ -398,7 +435,12 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         current.size = CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
         current.message = "请让全身进入画面"
         var speech: String?
+        let began = ProcessInfo.processInfo.systemUptime
         let estimate = try? self.estimate(buffer: buffer, time: now)
+        let duration = ProcessInfo.processInfo.systemUptime - began
+        let usableSkeleton = estimate.map { $0.points.keys.filter { $0 >= 5 }.count >= 4 } ?? false
+        profile.record(seconds: duration, validPose: usableSkeleton)
+        publishProfile()
         if let estimate {
             if let old = lastObservationSource, old != estimate.source {
                 resetMotion()
@@ -408,7 +450,7 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             lastObservationSource = estimate.source
             current.joints = estimate.points
             current.coreMLActive = estimate.source.hasPrefix("rtmpose")
-            current.supportsCues = estimate.source == "rtmpose" && runner?.supportsCues(exerciseID: selectedVariant ?? exerciseID, viewID: viewID) == true
+            current.supportsCues = heat.permitsGuidance && estimate.source == "rtmpose" && runner?.supportsCues(exerciseID: selectedVariant ?? exerciseID, viewID: viewID) == true
             var canHoldCue = false
             if let rule {
                 let sides = rule.joints.indices.filter { i in rule.joints[i].allSatisfy { estimate.points[$0] != nil } }
@@ -420,12 +462,13 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
                     observedSources.insert(estimate.source)
                     observable += 1
                     current.message = current.supportsCues ? "正在观察动作" : "按关节角度计次"
+                    if !heat.permitsGuidance { current.message = "设备较热，已降频，仅计次" }
                     if result.rep {
                         autoCount += 1
                         if now - lastCueAt >= 2 && now - lastCadenceSpokenAt >= 2 {
                             speech = "第\(autoCount + manualCount)次"
                         }
-                        if let event = cadence.recordAutomaticRep(at: now, elapsedSessionSeconds: ProcessInfo.processInfo.systemUptime - openedAt, repIndex: autoCount) {
+                        if heat.permitsGuidance, let event = cadence.recordAutomaticRep(at: now, elapsedSessionSeconds: ProcessInfo.processInfo.systemUptime - openedAt, repIndex: autoCount) {
                             cadenceEvidence.append(event)
                             current.cadenceSummary = event.summary
                             if let cue = event.cue, now - lastCueAt >= 2, now - lastCadenceSpokenAt >= 3 {
@@ -440,7 +483,7 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
                     current.message = rule.framing
                 }
             } else { current.message = "本动作支持骨架预览，请手记次数" }
-            if let cue = estimate.cue {
+            if heat.permitsGuidance, let cue = estimate.cue {
                 observedSources.insert(estimate.source)
                 current.message = cue
                 visibleCue = cue
@@ -458,7 +501,11 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
                 if now - lastCueAt > 1 { lastAnnouncedCue = nil }
             }
         } else {
+            if !current.joints.isEmpty {
+                DispatchQueue.main.async { self.speaker.stopSpeaking(at: .immediate) }
+            }
             current.joints = [:]
+            current.supportsCues = false
             resetMotion()
             runner?.reset()
             lastBounds = nil
@@ -466,6 +513,36 @@ final class WorkoutCamera: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             visibleCue = nil
         }
         publish(speech: speech)
+    }
+
+    private func updateHeat() {
+        let value: WorkoutHeat
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: value = .nominal
+        case .fair: value = .fair
+        case .serious: value = .serious
+        case .critical: value = .critical
+        @unknown default: value = .critical
+        }
+        profile.observeHeat(value)
+        if value.runsInference != heat.runsInference || value.permitsGuidance != heat.permitsGuidance {
+            clearTracking()
+            current.supportsCues = false
+            lastProfileTime = -.infinity
+            DispatchQueue.main.async { self.speaker.stopSpeaking(at: .immediate) }
+        }
+        heat = value
+    }
+
+    @discardableResult
+    private func publishProfile(force: Bool = false) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard force || now - lastProfileTime >= 1 else { return false }
+        lastProfileTime = now
+        let detector = runner == nil ? "Vision 身体姿态" : (boxDetector == nil ? "Vision 人体框 + RTMPose" : "YOLOX-nano + RTMPose")
+        let report = profile.snapshot(at: now, heat: heat, detection: detector)
+        DispatchQueue.main.async { self.performance = report }
+        return true
     }
 
     private func publish(speech: String? = nil) {

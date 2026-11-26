@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -40,11 +41,22 @@ def read_bags(labels, cache, exercise, view, criterion, joints):
     if not rows:
         raise ValueError("No rows for the requested exercise, view and criterion")
     bags, video_owners, pose_shas, seen = [], {}, set(), set()
+    detectors = set()
+    detector_fields = (
+        "detector_sha256",
+        "detector_preprocessing",
+        "detector_selection",
+    )
     for video in sorted({r["video_file"] for r in rows}):
         with np.load(cache_path(cache, video), allow_pickle=False) as data:
             if str(data["preprocess"]) != PREPROCESS:
                 raise ValueError(f"Preprocessing mismatch: {video}")
             pose_shas.add(str(data["pose_sha256"]))
+            if not all(k in data.files and str(data[k]) for k in detector_fields):
+                raise ValueError(
+                    f"Unversioned detector selection in {video}; re-run extract.py"
+                )
+            detectors.add(tuple(str(data[k]) for k in detector_fields))
             media_hash = str(data["video_sha256"])
             seconds, tracked = data["seconds"], data["tracked"]
             features, visible = frame_features(data["points"], joints)
@@ -98,7 +110,11 @@ def read_bags(labels, cache, exercise, view, criterion, joints):
             )
     if len(pose_shas) != 1:
         raise ValueError("Mixed pose weight versions; re-extract videos with one model")
-    return bags, pose_shas.pop()
+    if len(detectors) != 1:
+        raise ValueError(
+            "Mixed detector/crop-selection versions; re-extract all videos"
+        )
+    return bags, pose_shas.pop(), dict(zip(detector_fields, detectors.pop()))
 
 
 def sigmoid(x):
@@ -250,7 +266,7 @@ def train(args):
     joints = sorted(set(args.joints))
     if not joints or not set(joints) <= set(range(17)) or args.epochs <= 0:
         raise ValueError("Specify valid COCO joint indices and positive epochs")
-    bags, pose_sha = read_bags(
+    bags, pose_sha, detector_info = read_bags(
         args.labels, args.cache, args.exercise, args.view, args.criterion, joints
     )
     all_people = {b.person for b in bags}
@@ -301,14 +317,18 @@ def train(args):
         "required_joints": joints,
         "threshold": threshold,
         "pose_sha256": pose_sha,
+        **detector_info,
         "validated_for_cues": False,
     }
     head.update({k: v.tolist() for k, v in zip(("w1", "b1", "w2", "b2"), w)})
+    serialized_head = json.dumps(head, allow_nan=False).encode("utf-8")
     report = {
+        "head_sha256": hashlib.sha256(serialized_head).hexdigest(),
         "criterion": args.criterion,
         "exercise": args.exercise,
         "view": args.view,
         "pose_sha256": pose_sha,
+        **detector_info,
         "labels_sha256": file_hash(args.labels),
         "seed": args.seed,
         "epochs": args.epochs,
@@ -320,7 +340,7 @@ def train(args):
         "visual_timing": {k: evaluate_timing(sets[k], w, threshold) for k in sets},
     }
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "head.json").write_text(json.dumps(head, allow_nan=False))
+    (args.out / "head.json").write_bytes(serialized_head)
     (args.out / "report.json").write_text(
         json.dumps(report, indent=2, allow_nan=False) + "\n"
     )

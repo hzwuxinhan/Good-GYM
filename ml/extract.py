@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 from features import HZ, PREPROCESS, cache_path, file_hash
-from rtmlib import YOLOX
+from detector import PREPROCESSING, SELECTION, detect_people
 
 ROOT = Path(__file__).resolve().parents[1]
 POSE = next((ROOT / "models").glob("rtmpose-t_*.onnx"))
@@ -53,7 +53,7 @@ def extract(video, dest, pose, detector, pose_sha, det_sha):
                 continue
             next_due = (np.floor((ts + 1e-7) * HZ) + 1) / HZ
             rgb = frame.to_ndarray(format="rgb24")
-            det = detector(np.ascontiguousarray(rgb[:, :, ::-1]))
+            det = detect_people(detector, np.ascontiguousarray(rgb[:, :, ::-1]))
             has_person = len(det) == 1
             if has_person:
                 crop, box = crop_person(rgb, det[0])
@@ -85,6 +85,8 @@ def extract(video, dest, pose, detector, pose_sha, det_sha):
             tracked=np.asarray(tracked),
             pose_sha256=pose_sha,
             detector_sha256=det_sha,
+            detector_preprocessing=PREPROCESSING,
+            detector_selection=SELECTION,
             video_sha256=file_hash(video),
             preprocess=PREPROCESS,
         )
@@ -108,13 +110,7 @@ def main():
     pose = ort.InferenceSession(
         str(args.pose), options, providers=["CPUExecutionProvider"]
     )
-    detector = YOLOX(
-        str(args.detector),
-        model_input_size=(416, 416),
-        backend="onnxruntime",
-        device="cpu",
-    )
-    detector.session = ort.InferenceSession(
+    detector = ort.InferenceSession(
         str(args.detector), options, providers=["CPUExecutionProvider"]
     )
     pose_sha, det_sha = file_hash(args.pose), file_hash(args.detector)
@@ -129,6 +125,8 @@ def main():
                     old["preprocess"] == PREPROCESS
                     and old["pose_sha256"] == pose_sha
                     and old["detector_sha256"] == det_sha
+                    and old.get("detector_preprocessing") == PREPROCESSING
+                    and old.get("detector_selection") == SELECTION
                     and old["video_sha256"] == file_hash(video)
                 ):
                     print(f"{name}: reusing matching cache", flush=True)

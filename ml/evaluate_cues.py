@@ -150,6 +150,7 @@ def evaluate(labels, observed, head, partition, basis):
     details = []
     for kind in sorted(CUE_KINDS):
         refs = hits_n = duplicates = outside = 0
+        outside_reasons = {"early": 0, "late": 0, "no_same_kind_event": 0}
         delays = []
         for video in sorted(coverage):
             ws = windows[video, kind]
@@ -183,15 +184,38 @@ def evaluate(labels, observed, head, partition, basis):
             for t, status in extras:
                 duplicates += status == "duplicate"
                 outside += status == "outside_window"
-                details.append(
-                    {"video_file": video, "kind": kind, "status": status, "cue_s": t}
-                )
+                detail = {
+                    "video_file": video,
+                    "kind": kind,
+                    "status": status,
+                    "cue_s": t,
+                }
+                if status == "outside_window":
+                    reason = "no_same_kind_event"
+                    if ws:
+                        nearest = min(
+                            ws,
+                            key=lambda w: (
+                                min(abs(t - w.start), abs(t - w.end)),
+                                w.end,
+                                w.id,
+                            ),
+                        )
+                        reason = "early" if t < nearest.start else "late"
+                        boundary = nearest.start if reason == "early" else nearest.end
+                        detail.update(
+                            nearest_event_id=nearest.id, signed_gap_s=t - boundary
+                        )
+                    detail["relative_to_nearest_window"] = reason
+                    outside_reasons[reason] += 1
+                details.append(detail)
         cases[kind] = {
             "references": refs,
             "hits": hits_n,
             "missed": refs - hits_n,
             "duplicate": duplicates,
             "outside_window": outside,
+            "outside_by_nearest_window": outside_reasons,
             "with_visible_delay": len(delays),
             "median_delay_from_visible_s": float(np.median(delays)) if delays else None,
             "p95_delay_from_visible_s": float(np.percentile(delays, 95))

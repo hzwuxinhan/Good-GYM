@@ -13,3 +13,9 @@
 | 真机与训练效果验收 | 待 Mac 接入 | 用户已确认可提供 Mac 与 iPhone，稍后将在 Mac 的 Codex 打开项目。需实际 Xcode 构建、摄像头镜像/遮挡/多人测试、持续 30 分钟运行及新参与者教练盲评。 |
 
 每次开发推进后更新状态、可复验的证据与还缺的资源。源码存在、自动检查通过、真机通过和真实训练效果分别记录。
+
+### 最新交接与可复验检查
+
+- **Mac 工程。** 开发使用 [ios/ai-coach 分支](https://github.com/hzwuxinhan/Good-GYM/tree/ios/ai-coach)。运行 `ios/check-mac.sh` 验证 iOS 工程、配套手表 target 和测试。测试还会从 App 载入实际编译后的 RTMPose 模型，与仓内 ONNX 对同一数值输入的 17 个点作比较。真实摄像头、无线手表和苹果健康授权仍需设备。
+- **接口。** 仓库根目录运行 `python -m unittest service.test_coach service.test_sync`。已在独立账户间验证不可见性、重试、删除、中文回答中的证据、增加或减少负荷的条件。云教练还需普通百炼或其他可用于 App 后端的模型凭据和受信 HTTPS 服务。用户提供的 Token Plan 地址限定在工具内交互使用，本次没有携带其密钥向上游发起请求。[提供商说明](https://help.aliyun.com/zh/model-studio/token-plan-permissions-and-usage)
+- **训练。** 运行 `python -m unittest discover -s ml -p 'test*.py'` 检查数据划分、时序及提示评估。正面膝部轨迹实验需原始 RGB、`Segmentation.csv` 和 `Error_types.csv`。云端执行环境无法访问 Zenodo。连续录像的“何时可看出、何时适合提醒、何时恢复”由教练独立复核。[原始数据](https://zenodo.org/records/23018128)

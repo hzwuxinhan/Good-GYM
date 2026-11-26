@@ -47,6 +47,11 @@ def read_head(path):
     for key in ("model_release", "cue_zh"):
         if key in head:
             manifest[key] = head[key]
+    detector_keys = ("detector_sha256", "detector_preprocessing", "detector_selection")
+    if any(k in head for k in detector_keys):
+        if not all(isinstance(head.get(k), str) and head[k].strip() for k in detector_keys):
+            raise ValueError("Head has incomplete detector provenance")
+        manifest.update({k: head[k] for k in detector_keys})
     return manifest, (w1, b1, w2, b2)
 
 
@@ -247,6 +252,7 @@ def main():
     else:
         manifest, weights = read_head(args.head)
         metadata = {k: manifest[k] for k in ("model_id", "pose_sha256", "exercise", "view", "criterion", "preprocessing")}
+        metadata.update({k: manifest[k] for k in ("detector_sha256", "detector_preprocessing", "detector_selection") if k in manifest})
         if args.release_approval:
             digest = approve(args.release_approval, manifest)
             metadata["release_approval_sha256"] = manifest["release_approval_sha256"] = digest

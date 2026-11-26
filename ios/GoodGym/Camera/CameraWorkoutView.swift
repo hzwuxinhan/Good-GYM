@@ -12,6 +12,7 @@ struct CameraWorkoutView: View {
     @State private var bodyweightSquat = false
     @State private var cadenceTarget: Int?
     @State private var finishing = false
+    @State private var showPerformance = false
     private let onObservation: (CameraSetObservation) -> Void
     private var dismissOnFinish = false
 
@@ -42,10 +43,21 @@ struct CameraWorkoutView: View {
                 HStack {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .buttonStyle(CameraToolButton()).accessibilityLabel("取消本组")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(camera.rule?.title ?? WorkoutRepCounter.additionalTitles[camera.exerciseID] ?? "动作训练")
-                            .font(.headline)
-                        Text(engineDescription).font(.caption).foregroundStyle(.secondary)
+                    Button { showPerformance = true } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(camera.rule?.title ?? WorkoutRepCounter.additionalTitles[camera.exerciseID] ?? "动作训练")
+                                .font(.headline)
+                            HStack(spacing: 3) {
+                                Text(engineDescription)
+                                Image(systemName: "chevron.down")
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("查看本机推理性能")
+                    .popover(isPresented: $showPerformance) {
+                        WorkoutPerformancePanel(report: camera.performance)
+                            .presentationCompactAdaptation(.popover)
                     }
                     Spacer()
                     Button {
@@ -198,6 +210,32 @@ struct CameraWorkoutView: View {
         .padding(20)
         .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 18))
         .padding(.horizontal, 24)
+    }
+}
+
+private struct WorkoutPerformancePanel: View {
+    let report: WorkoutPerformanceSnapshot
+
+    private func upper(_ value: Double?) -> String {
+        value.map { "≤ \(Int(ceil($0))) ms" } ?? "—"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("本组运行数据").font(.headline)
+            if !report.detection.isEmpty { Text(report.detection).font(.caption).foregroundStyle(.secondary) }
+            LabeledContent("运行时间", value: "\(Int(report.activeSeconds)) 秒")
+            LabeledContent("有效骨架帧率", value: report.skeletonHz.map { String(format: "%.1f Hz", $0) } ?? "—")
+            LabeledContent("有效 / 处理帧", value: "\(report.valid) / \(report.attempted)")
+            LabeledContent("骨架推理 P50", value: upper(report.p50UpperMs))
+            LabeledContent("骨架推理 P95", value: upper(report.p95UpperMs))
+            LabeledContent("热状态", value: report.heat.label)
+            if report.highestHeat != report.heat { LabeledContent("本组最高", value: report.highestHeat.label) }
+            Text("按本组相机运行时间累计。有效帧需至少 4 个可见身体关节。推理耗时涵盖人体定位到骨架解码，显示和语音起播延迟需单独测量。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .font(.subheadline).monospacedDigit().padding(16)
+        .frame(idealWidth: 285, maxWidth: 310)
     }
 }
 

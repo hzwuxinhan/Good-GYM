@@ -166,13 +166,14 @@ struct CoachReply: Decodable, Equatable {
 }
 
 enum CoachError: LocalizedError {
-    case address, auth, providerChanged, unavailable, invalidReply, keychain
+    case address, auth, providerChanged, tokenPlan, unavailable, invalidReply, keychain
 
     var errorDescription: String? {
         switch self {
         case .address: return "请输入有效的 HTTPS 服务地址和访问令牌。"
         case .auth: return "服务拒绝了访问令牌，请检查连接设置。"
         case .providerChanged: return "接收方已更改，请到连接设置重新验证并确认。"
+        case .tokenPlan: return "研究服务配置了 Token Plan。请管理员改用支持应用后端的百炼按量 API。"
         case .unavailable: return "云端教练暂时未连接，可以查看本机训练记录。"
         case .invalidReply: return "回复未能对应本次选中的记录，请重新提问。"
         case .keychain: return "无法更新本机钥匙串，请在设备解锁时重试。"
@@ -222,6 +223,9 @@ enum CoachClient {
             request.httpBody = body
         }
         let (data, response) = try await ResearchTransport.session.data(for: request)
+        if (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-GoodGym-Error") == "token-plan" {
+            throw CoachError.tokenPlan
+        }
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200: return data
         case 401, 403: throw CoachError.auth
