@@ -1,6 +1,6 @@
 # Good-GYM iOS AI 健身教练技术规划
 
-本方案从 Good-GYM 开源桌面代码、动作配置和 ONNX 权重出发，独立设计 iOS 客户端、端侧模型和云服务。建议采用 **SwiftUI + AVFoundation + Vision 2D + 自训 Core ML 时序模型**。摄像头、骨架、计数、纠正和组记录在 iPhone 上完成。云端把用户允许使用的训练事实转成解释、对话和待确认的计划调整。用户体验与竞品依据见 [产品规划](ios-ai-coach-product.zh-CN.md)。
+本方案从 Good-GYM 开源桌面代码、动作配置和 ONNX 权重出发。iPhone 客户端采用 SwiftUI 和 AVFoundation。**RTMPose-t 提取骨架，自训轻量时序网络判断偏差，两者计划导出为一个 Core ML 模型。** 手机独立完成组内计数、纠错、语音和记录，云端使用获授权的训练事实做组间解释和计划调整。仓库已有姿态推理权重，纠错权重、组合模型导出及真机性能仍待验证。[产品规划](ios-ai-coach-product.zh-CN.md)
 
 ## 1. 开源项目提供了什么
 
@@ -13,15 +13,15 @@
 | `exercises.json` 定义 11 个动作的双侧三点、升降阈值和计数方向等。深蹲的下、上阈值为 110° 和 160°。计数器默认用 5 个样本平滑，最小计数间隔 0.5 秒。用合成骨架做深蹲，膝角从 170° 变为 95°，停在底部时计数已从 0 变为 1。 | 这些规则适合做分段、弱标签和回归对照。产品计数器需逐动作定义完整周期、半程、左右单侧、静态保持和何时确认一次。计数与质量分别评估。[动作定义](../data/exercises.json) · [计数器](../exercise_counters.py) |
 | `workout_history.json` 是 48 个日期的动作次数汇总，`workout_goals.json` 保存日目标和周目标。检视该提交的文件树，未发现带逐次动作边界、机位和教练纠错标签的训练视频或骨架序列。 | 这三份数据可以启动动作目录、计数基线与统计测试。监督微调动作质量需要额外的带标注序列。示例日期和目标只作为开发夹具。[数据目录](../data/) · [统计实现](../core/workout_tracker.py) |
 
-开源仓库的 MIT 许可要求保留版权与许可文本。随仓权重另按来源管理。rtmlib 把同系列 YOLOX-nano 的训练源列为 HumanArt 和 COCO，HumanArt 对原始数据发布的是非商业使用条款。产品分发具体权重的权利需独立确认。采用系统 Vision 的默认产品路线可以独立完成端侧测评和发版。[项目许可](../LICENSE) · [rtmlib 模型表](https://github.com/Tau-J/rtmlib#model-zoo) · [HumanArt 使用条款](https://github.com/IDEA-Research/HumanArt#dataset-download)
+本项目按非商业研究用途使用数据和权重，保留仓库 MIT 许可及各权重的来源和版本。rtmlib 的模型表列出了同系列人体检测器的训练数据。[项目许可](../LICENSE) · [rtmlib 模型表](https://github.com/Tau-J/rtmlib#model-zoo) · [HumanArt 使用条款](https://github.com/IDEA-Research/HumanArt#dataset-download)
 
 ## 2. iPhone 与云的分工
 
 ```mermaid
 flowchart TD
-    A["iPhone 相机"] --> B["本机预览与 Vision 骨架"]
-    B --> C["训练者锁定、机位与可见性检查"]
-    C --> D["关键点时序、小模型和逐次计数"]
+    A["iPhone 相机"] --> B["预览、定位并跟踪选定训练者"]
+    B --> C["人体裁剪 → RTMPose-t + 时序网络（Core ML）"]
+    C --> D["检查机位与可见性、累计次数、选择提示时机"]
     D --> E["骨架叠加、本地语音与组内提示"]
     D --> F["逐次证据和本地训练日志"]
     G["手记重量、次数、RIR 和用户修订"] --> F
@@ -35,19 +35,17 @@ flowchart TD
 | 组件 | 建议选型与边界 |
 | --- | --- |
 | 客户端与显示 | iOS 17+、SwiftUI、Swift Concurrency。四个标签页各有导航栈，训练会话持有独立状态。用 `AVCaptureSession`、`AVCaptureVideoDataOutput` 和预览层采集，使用原生图层或 Canvas 画骨架。逐帧像素与关节点留在采集和渲染队列，页面只观察计数、提示及组状态。[AVFoundation 视频输出](https://developer.apple.com/documentation/avfoundation/avcapturevideodataoutput) |
-| 姿态骨架 | 推荐 Apple Vision 2D。它提供最多 19 个身体点，映射到明确命名的公共关节子集，记录 Vision request revision。全程单目 RGB 即可。对照路线用随仓 RTMPose-t + 人体检测器和 ONNX Runtime iOS 复现开源结果。两路在相同手机录像、机位及连续训练负载下比较。[Apple Vision 2D](https://developer.apple.com/documentation/vision/detecting-human-body-poses-in-images) · [ONNX Runtime iOS](https://onnxruntime.ai/docs/build/ios.html) |
-| 可选姿态方案 | MediaPipe Pose Landmarker 提供 33 点，可单独验证脚跟、脚尖等有价值的特征。Vision 3D 也可用于特定视角实验。每换一种骨架来源都需要重新提取训练特征、校准和盲测。产品以通过验收的引擎与模型配对交付。[MediaPipe iOS](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/ios) · [Apple Vision 3D](https://developer.apple.com/documentation/vision/identifying-3d-human-body-poses-in-images) |
-| 端侧小模型 | 用 PyTorch 训练轻量因果时序卷积网络（TCN，只看当前和过去的骨架），经 coremltools 导出固定输入的 FP16 ML Program。目标为时序模型 ≤5 MiB。RTMPose 路线可直接用 ONNX Runtime，在真机比较 CPU 和 Core ML Execution Provider 的延迟及耗电。[PyTorch 转 Core ML](https://apple.github.io/coremltools/docs-guides/source/convert-pytorch-workflow.html) · [Core ML Execution Provider](https://onnxruntime.ai/docs/execution-providers/CoreML-ExecutionProvider.html) |
+| 人体定位与姿态 | 沿用 Good-GYM 的定位与提点方式。以 YOLOX-nano 做人体定位基线，App 负责锁定训练者、跟踪和丢失后重新定位。用 RTMPose-t 对选定的人体裁剪输出 COCO 17 点及置信度。训练和部署对齐裁剪、颜色与归一化、关节顺序和坐标变换。 |
+| 姿态方案对照 | Apple Vision 2D 可在相同录像上独立对照。MediaPipe 33 点可研究脚跟、脚尖等额外特征。更换引擎时须用其实际输出重新提点、校准并盲测纠错模型。[Apple Vision 2D](https://developer.apple.com/documentation/vision/detecting-human-body-poses-in-images) · [MediaPipe iOS](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/ios) |
+| 端侧小模型 | 用 PyTorch 训练只看当前及过去骨架的时序卷积网络（TCN），连同姿态网络导出 FP16 Core ML 模型。≤5 MiB 是时序部分的设计目标。单独记录组合模型和检测器的实际大小、整条相机链路的峰值内存及持续耗电。[PyTorch 转 Core ML](https://apple.github.io/coremltools/docs-guides/source/convert-pytorch-workflow.html) |
 | 语言交互与手表 | 口令使用本机 `AVSpeechSynthesizer` 或预录音频，协调耳机和音乐。按下说话或训练指令使用 Apple Speech，按设备和语言检测端侧识别支持情况，不可用时显示文字按钮。手表使用 HealthKit、WatchConnectivity 和触觉提示，iPhone 独立训练同样可用。[Apple 端侧语音条件](https://developer.apple.com/documentation/speech/sfspeechrecognizer/supportsondevicerecognition) · [Apple 训练会话](https://developer.apple.com/videos/play/wwdc2025/322/) |
 | 日志与服务 | 机内采用 SQLite（可用 GRDB）事务写组、次数、证据与待同步事件。云端采用 FastAPI、Pydantic、PostgreSQL。动作知识、规则和话术版本化。中文云模型由服务端适配器接入，北京地域百炼上支持 JSON Schema 的千问模型是候选。上线选择以中文教练评测、实际数据地域、留存条款和报价为准。[百炼结构化输出](https://help.aliyun.com/zh/model-studio/qwen-structured-output) |
 
-选择 Vision 的理由是产品只面向 iOS，系统框架已能输出所需的肩、肘、腕、髋、膝、踝，训练预算可以集中在辨别动作偏差。比较 Vision 和 RTMPose 时，固定受试者、机位、提示集和教练真值，分别用各自产生的特征校准动作判断层。采用对用户最直接的指标做取舍，包括误提醒次数、可用机位覆盖率及持续训练的耗电。
-
 ### 在一个 Core ML 模型内同时输出骨架和纠错结果
 
-如果希望沿用 Good-GYM 的 RTMPose，一种可行设计是用 **RTMPose-t + 轻量因果时序卷积网络**。App 定位并跟踪训练者，把当帧的人体裁剪、裁剪变换以及已有的骨架历史传给一次模型调用。模型解码当前 17 个点及其置信度，将连续骨架对齐至一致坐标系，再根据所选动作输出当前阶段、可观察要点的偏差概率和更新后的历史。iOS 17 可由 App 在两次调用间传递历史张量，只为新帧运行一次图像网络。App 负责把骨架映回预览画面，在连续证据充分时播报一条口令，目标换人或采集中断时重置历史。
+每次调用输入当帧的人体裁剪、裁剪到原图的变换、时间、选定的动作与机位，以及已有的骨架历史和有效掩码。模型解码当前 17 个点和置信度，将连续骨架对齐至一致坐标系，输出骨架、当前阶段、各要点可否判断及偏差概率、更新后的历史。iOS 17 由 App 在调用间传递历史张量，新帧只运行一次图像网络。App 把骨架映回预览，在证据充分且适合说话时播报一条口令。换人、换动作或采集中断后清空历史，重新积累足够证据才恢复纠错。
 
-推荐固定姿态权重，从 FLEX 或 REHAB26 的原始视频用同一版 RTMPose 提点，以逐次偏差标签训练时序网络。REHAB26 自带的 33 点来自 MediaPipe，RTMPose 的 COCO 17 点只有踝点，没有脚跟点，具体偏差需要按实际能看见的关节选择。可用仓内 ONNX 离线提点。打包为单个 Core ML 模型时，从能复现提点结果的 PyTorch 配置和权重导出组合网络，逐项比对两端的坐标、置信度和事件。若确需联合微调姿态网络，从可微特征连接纠错任务，并保留关键点监督以检验定位精度。单模型导出、纠错准确率与目标 iPhone 的持续实时性都待验证。[RTMPose 官方模型库](https://github.com/open-mmlab/mmpose/blob/main/configs/body_2d_keypoint/rtmpose/coco/rtmpose_coco.md) · [Core ML 转换](https://apple.github.io/coremltools/docs-guides/source/convert-pytorch-workflow.html)
+仓库提供 ONNX 推理权重。全量提点前，选取可导出的 PyTorch 配置和权重，用一小批相同的人体裁剪对照仓内 ONNX，核对关节坐标与置信度。以确认过的版本统一离线提点和组合导出。RTMPose 的 COCO 17 点包含踝点，脚跟和脚尖缺少直接观测，因此默认只开放能由这 17 点、当前机位和经验证的证据支撑的提示。若确需联合微调姿态网络，从可微特征连接纠错任务，并保留关键点监督以检验定位精度。[RTMPose 官方模型库](https://github.com/open-mmlab/mmpose/blob/main/configs/body_2d_keypoint/rtmpose/coco/rtmpose_coco.md) · [Core ML 转换](https://apple.github.io/coremltools/docs-guides/source/convert-pytorch-workflow.html)
 
 ### 一帧画面怎样成为一句可信的提示
 
@@ -63,7 +61,7 @@ flowchart TD
 
 | 数据集与获取方式 | 作者实际提供的标注 | 在 iPhone 纠错中怎么用 |
 | --- | --- | --- |
-| **REHAB26-ViewAngles**，Zenodo 公开下载 | 深蹲、右臂侧举、右肩后伸，5 人、3 台同步 iPhone。发布文件记载 1,665 次实际重复，832 次正确、833 次错误。每次有首尾帧、朝向、主要和附加错误，以及逐帧 33 点 MediaPipe 骨架。深蹲标签包括膝向内、脚跟抬起、幅度不足等。 | 可直接用骨架比较哪种机位能分辨哪项偏差。先取 `Segmentation.csv`、`Error_types.csv`、`jointSequences-mediapipe.zip`（686 MB），复核可见时刻或提取 Vision 骨架时再取 RGB（8.4 GB）。首尾帧圈出整次动作，三机位分享同一次重复。[下载及字段](https://zenodo.org/records/23018128) · [作者对偏差的定义](https://arxiv.org/abs/2609.35726) |
+| **REHAB26-ViewAngles**，Zenodo 公开下载 | 深蹲、右臂侧举、右肩后伸，5 人、3 台同步 iPhone。发布文件记载 1,665 次实际重复，832 次正确、833 次错误。每次有首尾帧、朝向、主要和附加错误，以及逐帧 33 点 MediaPipe 骨架。深蹲标签包括膝向内、脚跟抬起、幅度不足等。 | RTMPose 实验用 RGB（`videos.zip`，8.4 GB）、`Segmentation.csv` 和 `Error_types.csv`。已提取的 33 点包（686 MB）可单独做机位对照。首尾帧圈出整次动作，三个机位共享同一次重复。[下载及字段](https://zenodo.org/records/23018128) · [作者对偏差的定义](https://arxiv.org/abs/2609.35726) |
 | **FLEX**，作者审核研究申请 | 38 人、20 种负重动作、7,500 余条多视角样本。连续重复含手机视角、3D 骨架和肌电。专家把准备、向心和离心阶段的技术要点、具体错误与纠正建议关联起来。 | 用作负重力量训练的主数据源，训练“小模型看出了哪项偏差”，从专家建议整理中文口令。按单机位能否观察筛选标签，例如保留可见的肘部轨迹，肌肉激活不作为手机必答项。公开论文给出结构，逐错误时间边界的覆盖需在取得原始标注后核实。[论文与标注方法](https://arxiv.org/html/2506.03198v2) · [研究申请](https://github.com/xinchen03/FLEX_AQA_Dataset#dataset-access-procedure) |
 | **Qualcomm QEVD FIT-COACH**，官网提供训练包和独立基准包 | 149 段结构化连续训练，每段 4–6 个动作，另有 74 段测试视频。训练包的 `feedbacks_long_range.json` 含反馈文本、反馈时刻、逐帧时间戳文件路径和换动作标记。论文描述了偏差清晰后提醒、开始纠正后再确认的反馈设计。 | 分别学习何时提醒、何时确认改善。把反馈和视频的 Unix 时间换到同一条相对时间轴，区分纠正、确认、鼓励、计数和转场。无人提示的时段标“未知”。[下载](https://www.qualcomm.com/developer/software/qevd-dataset/downloads) · [规模](https://www.qualcomm.com/developer/software/qevd-dataset) · [标注格式](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/QSC-QEVD-FIT-COACH-Dataset-Download-Instructions.pdf) · [论文](https://arxiv.org/abs/2407.08101) |
 | **FitAQA**，Hugging Face 公开标注 | `temporal_grounding/test` 的 243 段单动作视频对应 388 条定位任务、526 段人工标注的错误区间。字段包含具体偏差描述和一个或多个以秒表示的起止区间。 | 留出检验“报对了错误，也报在对的时间”。发布包仅含标注和重建脚本，视频需从对应的 QEVD 来源获取。训练前按原始长视频排除与测试片段同源的数据，记录实际成功配对的片段数。[数据卡、标注与重建方法](https://huggingface.co/datasets/Kelly0510/FitAQA) |
@@ -73,9 +71,9 @@ flowchart TD
 
 其他数据按任务补充。**Fitness-AQA**（与上表的 FitAQA 是两个项目）有杠铃后蹲、划船、推举的教练偏差标签，适合核验这三个动作。Mendeley 七动作手机数据的 good/bad 是视频级标签，可用作粗分类对照。Fit3D / AIFit 提供多视角几何与动作参考。需要更多独立受试者、遮挡、真实健身房或用户纠正后的动作时，使用定向采集的 iPhone 连续录像补齐。[Fitness-AQA](https://github.com/ParitoshParmar/Fitness-AQA) · [Mendeley 手机数据](https://data.mendeley.com/datasets/kgbb3yn47p/3) · [AIFit 论文](https://openaccess.thecvf.com/content/CVPR2021/html/Fieraru_AIFit_Automatic_3D_Human-Interpretable_Feedback_Models_for_Fitness_Training_CVPR_2021_paper.html)
 
-**怎么做成可复现的深蹲实验。** 用 REHAB26 的骨架、每次重复边界和错误码训练按次分类基线，按参与者轮流留一人测试，三个同步机位始终随同一次重复一起划分。请两位教练只看目标机位，给部分连续组补出“最早可看出偏差”“恢复到目标范围”以及“本机位看不清”。例如下放开始时就判断“深度不足”会过早，须看到动作到达最低点并开始起身，再对照该变式和训练者选择的幅度。模型回放时逐帧向前，只允许使用当时已看到的帧。反馈效果另外用带提示的连续训练验证，比较接下来可评估的重复有没有改善。
+**用正面徒手深蹲验证整条链路。** 从 REHAB26 原视频用 RTMPose-t 提取骨架，以逐次错误码训练“是否出现膝向内移动”。同一人的三个机位全部归入同一集合，按人轮流留出测试。用相同 17 点做可解释的对照，例如双膝间距相对双髋宽度的变化，比较规则和 TCN 在相同可判覆盖率下的误报和漏报。请两位教练独立回看部分连续组，标出从正面最早能看出偏差、适宜提醒、已恢复和因遮挡无法判断的时段。五人的受控样本适合验证方法，面向用户的表现另用新参与者在家和健身房的 iPhone 视频验收。
 
-回放按独立受试者统计每类错误的事件精确率、召回率和每组误报数。以人工确认的最早可见时刻为零点，分别报告提前误报和首次正确提示的延迟。对有区间的样本再算预测与人工区间的时间交并比。每个指标同时报告机位、可判断的重复数及总重复数。
+回放时逐帧向前，预处理、平滑和推理均只访问当前及过去的帧。偏差识别与人工错误区间匹配，分别报告首次检出相对最早可见时刻的延迟和区间交并比。播报按教练允许的窗口统计提前、命中、延误及漏提醒，每个应提醒事件最多匹配一次同要点纠正，重复提醒单列并计入多余播报数。若应在下次重复前提醒，等待该窗口的时间单列。按机位报告可判断次数和总次数。在可比的有声与静默训练组中，比较同一要点在随后两次可评估重复中的改善率，并记录缺失的后续观测。
 
 **标注的最小单位是一条可从一个机位观察到的事件。** 每条保存匿名参与者、连续会话、组、动作与变式、器械、机位、阶段起止、逐次边界、可见关节、偏差类别、严重程度、是否可判断、证据区间及允许的提示。正常变化、主动选择的浅蹲或不同节奏分别标注。两位教练独立标关键样本，第三人裁决分歧并更新判例手册。容易混淆的项目保留“不确定”。在低负重、可控的动作中采集自然偏差，避免为凑标签安排危险负重。
 
@@ -85,13 +83,17 @@ flowchart TD
 
 样表用视频开头为零秒。`present` 表示看到了这项偏差，`absent` 表示画面足以判断且未见该偏差，`unobservable` 表示这个机位或遮挡使判断无法成立。发生时填首次清楚可见的秒数 `first_visible_s`，实际看到恢复时才填 `recovered_s`。录像中真实发生过提示才填 `actual_cue_s`。只有逐次标签的样本可留空时间字段，用于逐次训练；未审阅的要点不填行。本样表可作为教练标注的起点。
 
+连续组里的每次偏差另记事件 ID、关联组次、可见区间，以及恢复、仍持续或失去观测的结局。允许提醒的起止时刻可跨越两次重复。每次实际播报关联事件 ID，记录纠正或确认、实际起播时刻和后续可判断的重复。这样同一次动作里偏差复发，或教练选择在下一次准备时提醒，都能还原。
+
 **训练与部署流程**
 
-1. 将授权录像按实际发布的 Vision 版本在 Apple 设备上离线提点，和真机实时导出比对。同批视频也可提 RTMPose 骨架做对照。保存姿态引擎、关节映射、镜像变换、时间基准和特征版本。
+1. 固定 RTMPose-t 权重，使用与手机一致的裁剪与提点流程，从各来源的 RGB 视频生成 17 点缓存。保留原视频及机位编号、时间戳、置信度、缺失掩码、裁剪变换，以及姿态权重和预处理版本。桌面示例会把低置信度点写作零坐标，训练导出器应同时保留原始置信度和掩码。缓存按视频和提点配置版本索引。[桌面实现](../core/rtmpose_processor.py)
 2. 用项目规则生成计数基线。可在无标签骨架上预训练时序特征，与随机初始化的同一轻量模型比较。整次只有偏差类别时，把窗口预测汇总到该次重复后计算损失。有人工错误区间时才直接训练窗口定位。用 QEVD 的纠正类反馈时刻另行校准提示策略，留出的 FitAQA 测试标签仅用于评价。
-3. 模型以约 15 Hz、32 个历史采样点（约 2.1 秒）为一个示例窗口。输入包括归一化关节、掩码、速度、关节角、时间间隔，以及动作和机位。多头输出阶段、逐项偏差和可评估性，完整动作时长由跨窗口状态机维护。分类损失屏蔽不可见标签，按动作和类别处理长尾，单独校准阈值。
-4. 用同一批未参与训练的张量比较 PyTorch 与 Core ML 的逐头数值、事件时间和最终提示。只有在真机稳定性合格且节电或减包确有收益时采用量化。若缺的是关键点定位精度，另行收集人体关节点真值评估姿态引擎。通用骨架模型的 ONNX 推理权重本身没有教练标签。
+3. 轻量 TCN 的参考窗口为 15 Hz 下的 32 个历史采样点（约 2.1 秒）。输入归一化关节、掩码、速度、角度、时间间隔、动作及机位，跨窗口状态机维护完整次数。逐次偏差标签用于训练整次判断，教练标出的阶段边界用于训练阶段判断，明确审查过的可见性用于训练“画面是否足够”。缺失标签时屏蔽对应任务的损失。只在验证集上为每个要点和机位选择阈值，冻结后再盲测。
+4. 用同一批未参与训练的原始连续视频，对比离线 RTMPose 缓存、PyTorch 组合模型和 iPhone Core ML 回放，逐项核对坐标、置信度、错误事件和播报。包含镜像、重新定位、换人、遮挡和丢帧。若组合输出偏移，先分别核对裁剪、姿态解码和时序输入。若更换姿态权重导致输出有差异，重新提点并校准。量化收益和精度变化在真机上比较。
 5. 发布包绑定姿态引擎版本、骨架定义、TCN、动作规则和话术，保留签名、兼容范围、上个可用版本及逐提示关闭开关。放宽一个机位或新增一种纠错，需有该项独立盲测记录。App 的正常训练和用户选择的数据捐赠使用独立授权。
+
+**算力与复用。** 少量视频提点和轻量时序网络训练可以在 CPU 上跑通。全量视频提点建议使用一张 GPU，可按需租用。先用代表性录像测含解码、人体定位和缓存写入的实际吞吐，估算机时为“待处理帧数 ÷ 每秒处理帧数 ÷ 3,600”。更改错误标签或提示时机时复用同版缓存，训练时序网络可用 CPU 或 GPU。只有关键点定位经抽查确实限制纠错效果时，才另估联合微调的显存和费用。日常组内推理在 iPhone 上完成。
 
 ## 4. 云端怎样像教练一样交流
 
@@ -125,7 +127,7 @@ flowchart TD
 | 实体或接口 | 数据与一致性 |
 | --- | --- |
 | 目录与计划 | `ExerciseVariant` 记录器械、动作、计量口径、可用机位及已验证提示。`PlanVersion` 和 `PlannedSet` 保存目标次数、负重、节奏和休息。某次训练引用开始时的计划版本。 |
-| 实做与观测 | `WorkoutSession → ExerciseBlock → Set → Rep`。组存实际重量、单位、时长、RPE/RIR、来源和时区。逐次观测含相对时间、覆盖率、证据 ID、模型版本和提示结果。人工修订保留修订前观测。手记和静态保持也能单独成立。 |
+| 实做与观测 | `WorkoutSession → ExerciseBlock → Set → Rep`。组存实际重量、单位、时长、RPE/RIR、来源和时区。偏差事件关联组次、观测时间、可评估性与模型版本。提示引用事件并记录计划时机、实际起播或静音、取消的结果，跨次提示保留原事件和后续观测。人工修订保留修订前观测。手记和静态保持也能单独成立。 |
 | 写入与恢复 | 每次确认组时，在一个 SQLite 事务中写组、证据及 outbox。客户端生成 UUID，服务端按用户与事件 ID 幂等，带版本更新。重试与手表乱序到达仅落一次。冲突保留人工确认的值和修订记录。崩溃后恢复最近一次提交的组以及进行中的训练草稿。 |
 | 计划与报告 | 后端可提供 `/sync`、`/coach/turn`、`/plans/{id}/proposals` 和确认接口。按具体动作的计量口径算容量、个人纪录和趋势，允许用户导出 CSV/JSON。删除日志会重算聚合并传播删除标记。公开仓库的日汇总若被导入，只以“日次数汇总”展示。 |
 | HealthKit 与手表 | 按项目申请读写权限。对外写训练类型、时间等可核实的摘要，内部留组次明细。手机与手表共享 session UUID，指定一端创建 HealthKit workout，另一端镜像或补录。iOS 17 基线可保存完成的 workout。手机实时 workout session 按系统版本启用。[HKWorkoutBuilder](https://developer.apple.com/documentation/healthkit/hkworkoutbuilder) · [WWDC 训练会话](https://developer.apple.com/videos/play/wwdc2025/322/) |
@@ -138,7 +140,7 @@ flowchart TD
 
 | 指标 | 测法与目标 |
 | --- | --- |
-| 持续实时性 | 连续训练 30 分钟，目标预览 ≥30 fps，有效骨架 ≥15 Hz，采集时间戳至骨架显示 P95 ≤120 ms。把“等待足够动作证据”的时间单独报告，证据已经成立至本地提示起播 P95 ≤500 ms。固定亮度、分辨率和电量条件，记录温度状态、耗电、内存和降载后的覆盖率。[Apple 真机模型性能报告](https://developer.apple.com/documentation/coreml/analyzing-a-core-ml-model-s-performance-in-xcode) |
+| 持续实时性 | 连续训练 30 分钟，目标预览 ≥30 fps、有效骨架 ≥15 Hz、从相机采集到骨架显示 P95 ≤120 ms。测量包含人体定位、裁剪、组合推理、绘制和本地语音。对计划播报的事件，达到证据门槛且进入允许提示窗口后，到实际起播的 P95 目标 ≤500 ms。另报从人工可见到首次检出的时间、等待提示窗口的时间和漏播数。固定亮度、分辨率和电量条件，记录温度状态、耗电、峰值内存和降载后的覆盖率。[Apple 真机模型性能报告](https://developer.apple.com/documentation/coreml/analyzing-a-core-ml-model-s-performance-in-xcode) |
 | 次数与保持 | 以完整组为分母，次数平均绝对误差 ≤0.5 次/组，至少 95% 组落在人工计数 ±1 次内。静态保持单独测，目标每 30 秒绝对误差 ≤2 秒。对入镜、半程、停顿、慢速、交替和用户补记分别报告。 |
 | 纠错可信度 | 对每个“动作 × 机位 × 提示”，以教练共识为参照，建议精确率 95% 置信区间下限 ≥90%、召回率 ≥75%。按参与者聚类估计区间，列出样本量、教练间一致率和误报/组。在推荐机位且教练判定画面合格的组中，系统给出判断的次数占人工确认次数的比例目标 ≥80%。对确认不可见的样本，错误发出动作纠正的比例 ≤2%。证据稀少的提示维持计数或手记。 |
 | 云端教练 | 有网时从组间提问结束到首句通过验证并展示，目标 P95 ≤3 秒。固定评测题覆盖证据不足、重量单位、机位、疼痛、串用户、过期回复和无网。涉及具体表现的事实须能回指证据。测试中编造负重、跨用户数据或未经确认写计划均为阻断项。 |
